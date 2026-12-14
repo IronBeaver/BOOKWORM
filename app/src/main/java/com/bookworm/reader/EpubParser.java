@@ -133,9 +133,13 @@ public final class EpubParser {
             for (byte b : digest.digest()) hash.append(String.format(Locale.US, "%02x", b & 255));
             File destination = new File(library, hash.toString());
             if (new File(destination, "book.properties").isFile()) return EpubBook.load(destination);
-            EpubBook book = parse(archive, stage); book.id = hash.toString(); book.directory = stage; book.save();
+            EpubBook book = parse(archive, stage); book.id = hash.toString(); book.directory = stage;
+            RemovedBooks.restore(library, book);
+            book.save();
             if (!stage.renameTo(destination)) throw new IOException("Cannot commit imported book");
-            book.directory = destination; return book;
+            book.directory = destination;
+            RemovedBooks.committed(library, book.id);
+            return book;
         } catch (java.security.NoSuchAlgorithmException impossible) { throw new IOException(impossible); }
         finally { if (stage.exists()) deleteTree(stage); }
     }

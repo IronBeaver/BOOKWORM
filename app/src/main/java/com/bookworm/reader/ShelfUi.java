@@ -48,6 +48,13 @@ public final class ShelfUi {
         TextView label = owner.text(title, false); label.setTextSize(18); label.setMaxLines(2); label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setPadding(owner.dp(20), owner.dp(20), owner.dp(20), owner.dp(12)); return label;
     }
+    static ScrollView message(ThemedActivity owner, String body) {
+        ScrollView scroll = new ScrollView(owner);
+        TextView text = owner.text(body, false);
+        text.setPadding(owner.dp(24), owner.dp(12), owner.dp(24), owner.dp(12));
+        scroll.addView(text);
+        return scroll;
+    }
     public static void show(ThemedActivity owner, AlertDialog dialog) {
         dialog.show(); dialog.getWindow().setBackgroundDrawable(new ColorDrawable(owner.appearance.background));
         for (int which : new int[]{DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL}) {

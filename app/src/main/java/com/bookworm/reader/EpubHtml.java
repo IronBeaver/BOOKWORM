@@ -68,6 +68,14 @@ public final class EpubHtml {
                 + "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src https://bookworm.invalid; font-src 'self'; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'\">"
                 + "<style>" + styles + readerCss + "</style></head><body><main id='bw-content'>" + body + "</main></body></html>";
     }
+    // Derive offsets from the same sanitized main element used by the WebView.
+    static String searchText(EpubBook b, String path) throws IOException {
+        String html = chapter(b, path, "");
+        String marker = "<main id='bw-content'>";
+        String body = html.substring(html.indexOf(marker) + marker.length(), html.lastIndexOf("</main>"));
+        return body.replaceAll("<[^>]*>", "").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&#39;", "'").replace("&quot;", "\"").replace("&amp;", "&");
+    }
     private static void children(Node parent, StringBuilder out, EpubBook b, String path, int depth, int[] count) throws IOException {
         if (depth > 64) throw new IOException("Chapter nesting exceeds safety limit");
         for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {

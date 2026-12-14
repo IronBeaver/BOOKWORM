@@ -4,6 +4,7 @@ import android.content.SharedPreferences;
 
 /** Reader typography is independent of Milestone 002's unchanged interface preferences. */
 public final class ReaderPreferences {
+    public int scrollMode = 1;
     public boolean paged, serif;
     public String fontId;
     public String paletteId;
@@ -13,6 +14,7 @@ public final class ReaderPreferences {
     public static ReaderPreferences load(Context context) {
         SharedPreferences p = context.getSharedPreferences("reading", Context.MODE_PRIVATE);
         ReaderPreferences r = new ReaderPreferences();
+        r.scrollMode = Math.max(0, Math.min(2, p.getInt("scroll_mode", 1)));
         r.paged = p.getBoolean("paged", false); r.serif = p.getBoolean("serif", true);
         r.fontId = ReaderFonts.selected(p.getString("font_id", null), r.serif);
         r.paletteId = ReaderPalettes.selected(p.getString("palette_id", ReaderPalettes.FOLLOW));
@@ -26,7 +28,7 @@ public final class ReaderPreferences {
         fontId = ReaderFonts.selected(fontId, serif);
         if (ReaderFonts.SERIF.equals(fontId)) serif = true;
         else if (ReaderFonts.SANS.equals(fontId)) serif = false;
-        return context.getSharedPreferences("reading", Context.MODE_PRIVATE).edit().putBoolean("paged", paged)
+        return context.getSharedPreferences("reading", Context.MODE_PRIVATE).edit().putBoolean("paged", paged).putInt("scroll_mode", scrollMode)
                 .putString("font_id", fontId)
                 .putString("palette_id", ReaderPalettes.selected(paletteId)).putBoolean("continue_on_launch", continueOnLaunch)
                 .putBoolean("serif", serif).putInt("size", size).putInt("margin", margin).putInt("spacing", spacing)

@@ -16,6 +16,54 @@ import org.json.*;
 /** One WebView, one chapter at a time, with native navigation and durable text anchors. */
 public final class ReaderActivity extends ThemedActivity {
     private EpubBook book;
+    private ReaderTools tools;
+    private void orientation() {
+        int choice=getSharedPreferences("reading",0).getInt("orientation",0);
+        int request=choice==1?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
+                choice==2?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        if (getRequestedOrientation()!=request) setRequestedOrientation(request);
+    }
+    void sourceNotice() {
+        capture(()->startActivity(new Intent(this,BundledBookActivity.class)));
+    }
+    void repaint() {
+        if (ready) capture(()->{tools.match=null;load(position.chapter,position.offset,"");});
+    }
+    void jump(Journal.Entry entry) {
+        if (!ready || busy) return;
+        try {
+            if(!book.content(entry.chapter).isFile() ||
+                    (!book.chapters.contains(entry.chapter) && !entry.chapter.matches("(?i).*\\.(xhtml|html|htm)")))
+                throw new IOException();
+        } catch(IOException e){toast("That section is unavailable.");return;}
+        capture(()->{
+            if(history.size()>=64)history.removeLast();
+            history.push(position);
+            tools.match=entry.color==-3?entry:null;
+            load(entry.chapter,entry.offset,"");
+        });
+    }
+    @Override public void onActionModeStarted(ActionMode mode) {
+        super.onActionModeStarted(mode);
+        if(web==null || !ready || !web.hasFocus())return;
+        Menu menu=mode.getMenu();
+        menu.add(0,0x425701,0,"Highlight").setOnMenuItemClickListener(i->annotate(mode,false));
+        menu.add(0,0x425702,1,"Note").setOnMenuItemClickListener(i->annotate(mode,true));
+        mode.invalidate();
+    }
+    private boolean annotate(ActionMode mode,boolean note) {
+        final int ticket=generation;
+        web.evaluateJavascript("BW.selection()",value->{
+            if(destroyed || ticket!=generation)return;
+            try {
+                JSONObject obj=new JSONObject(value);
+                int offset=obj.getInt("offset"); String quote=obj.getString("quote");
+                mode.finish();
+                tools.selected(path,offset,quote,note);
+            } catch(Exception bad){toast("Select up to 8,192 characters inside the chapter.");}
+        });
+        return true;
+    }
     private ReaderWebView web;
     private TextView progress;
     private ReaderPreferences preferences;
@@ -53,7 +101,7 @@ public final class ReaderActivity extends ThemedActivity {
         chromeState = new ReaderChromeState(preferences.controlsOnOpen);
         if (state != null) chromeState.show(state.getBoolean("chromeShown", preferences.controlsOnOpen));
         accessibility = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-        explorationListener = enabled -> { if (enabled && foreground) { chromeState.accessibility(true); applyChrome(true); } };
+        explorationListener = enabled -> { if (web != null) configureMotion(); if (enabled && foreground) { chromeState.accessibility(true); applyChrome(true); } };
         if (accessibility != null) accessibility.addTouchExplorationStateChangeListener(explorationListener);
         try {
             book = LibraryStore.open(this, getIntent().getStringExtra("book"));
@@ -66,6 +114,7 @@ public final class ReaderActivity extends ThemedActivity {
             try (InputStream in = getAssets().open("reader-fonts.js"); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096]; int n; while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n); fontScript = out.toString("UTF-8");
             }
+            tools = new ReaderTools(this,book,disk);
             position = ReadingPosition.load(book.directory, book.chapters.get(0));
             if (state != null) position = new ReadingPosition(state.getString("chapter", position.chapter), state.getInt("offset", position.offset));
             if (!book.content(position.chapter).isFile()) position = new ReadingPosition(book.chapters.get(0), 0);
@@ -79,7 +128,7 @@ public final class ReaderActivity extends ThemedActivity {
     @android.annotation.SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"}) // Trusted JS only; non-consuming touch observer and native accessible controls.
     private void createReader() {
         FrameLayout root = new FrameLayout(this); root.setFitsSystemWindows(true); root.setBackgroundColor(appearance.background);
-        web = new ReaderWebView(this); web.setBackgroundColor(appearance.background);
+        web = new ReaderWebView(this); configureMotion(); web.setBackgroundColor(appearance.background);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true); settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setAllowFileAccess(false); settings.setAllowContentAccess(false);
@@ -95,7 +144,14 @@ public final class ReaderActivity extends ThemedActivity {
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) { return resource(request.getUrl().toString()); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, String url) { return resource(url); }
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { showChrome(false, false); follow(url); return true; }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { showChrome(false, false);
+                if (!preferences.paged && "https://navigation.invalid/finish".equals(url)) {
+                    if (ready && !busy) tools.finishBook();
+                } else if (!preferences.paged && ("https://navigation.invalid/next".equals(url)
+                        || "https://navigation.invalid/previous".equals(url))) {
+                    if (ready && !busy) chapterAtBoundary(url.endsWith("/next") ? 1 : -1);
+                } else follow(url);
+                return true; }
             @Override public void onPageFinished(WebView view, String url) {
                 if (destroyed || !url.equals(localUrl(path))) return;
                 final int ticket = generation;
@@ -111,6 +167,7 @@ public final class ReaderActivity extends ThemedActivity {
         root.addView(web, pageArea);
         chrome = new ReaderChrome(this, root, book.title, preferences.paged, BundledBook.includes(this, book.id), preferences.showProgress,
                 new ReaderChrome.Actions() {
+                    public void tools() { showChrome(false,false); if(ready) capture(()->tools.open(position)); }
                     public void library() { showChrome(false, false); closeReader(); }
                     public void contents() { showChrome(false, false); ReaderActivity.this.contents(); }
                     public void settings() { showChrome(false, false); capture(() -> startActivity(new Intent(ReaderActivity.this, ReadingSettingsActivity.class))); }
@@ -137,6 +194,25 @@ public final class ReaderActivity extends ThemedActivity {
             }
         });
     }
+    private void configureMotion() {
+        web.setMotion(preferences.paged || exploring() ? 0 : preferences.scrollMode);
+    }
+    // Only a spine neighbour may be a destination. Ambiguous fragment titles are omitted.
+    private String neighbour(int direction) {
+        int index = book.chapters.indexOf(path), next = index + direction;
+        if (preferences.paged || index < 0 || next < 0 || next >= book.chapters.size()) return "null";
+        String target = book.chapters.get(next), title = "";
+        for (int i = 0; i < book.tocLinks.size(); i++) {
+            String link = book.tocLinks.get(i);
+            if (!target.equals(EpubParser.withoutFragment(link))) continue;
+            String label = book.tocLabels.get(i).trim();
+            if (label.isEmpty()) continue;
+            if (link.equals(target)) { title = label; break; }
+            if (!title.isEmpty() && !title.equals(label)) return JSONObject.quote("");
+            title = label;
+        }
+        return JSONObject.quote(title.length() > 120 ? title.substring(0, 119) + "…" : title);
+    }
     private void waitForFonts(WebView view, int ticket) {
         if (destroyed || ticket != generation || view != web) return;
         view.evaluateJavascript("BWFonts.status()", value -> {
@@ -144,7 +220,7 @@ public final class ReaderActivity extends ThemedActivity {
             try {
                 String status = new JSONObject(value).getString("state");
                 if (status.equals("ready")) {
-                    view.evaluateJavascript(script + "\n" + inputScript + "\nBW.init(" + preferences.paged + "," + preferences.margin + "," + targetOffset + "," + JSONObject.quote(targetFragment) + ");", result -> {
+                    view.evaluateJavascript(script + "\n" + inputScript + "\nBW.init(" + preferences.paged + "," + preferences.margin + "," + targetOffset + "," + JSONObject.quote(targetFragment) + "," + neighbour(-1) + "," + neighbour(1) + "," + tools.marks(path) + "," + (tools.status!=2 && path.equals(book.chapters.get(book.chapters.size()-1))) + ");", result -> {
                         if (ticket != generation || destroyed || view != web) return;
                         ready = true; busy = false; update(result);
                         if (ready && !launchRecorded) { ContinueReadingStore.opened(this, book.id); launchRecorded = true; }
@@ -267,7 +343,8 @@ public final class ReaderActivity extends ThemedActivity {
     }
     private void load(String chapter, int offset, String fragment) {
         if (web == null || destroyed) return;
-        ready = false; busy = true; generation++; path = chapter; targetOffset = offset; targetFragment = fragment;
+        if(tools.match!=null && !tools.match.chapter.equals(chapter))tools.match=null;
+        web.stopMotion(); ready = false; busy = true; generation++; path = chapter; targetOffset = offset; targetFragment = fragment;
         synchronized (imagePaths) { imagePixels = 0; imagePaths.clear(); }
         readerFont = ReaderFonts.selected(preferences.fontId, preferences.serif);
         readerCss = preferences.css(appearance); progress.setText("Loading chapter…");
@@ -339,15 +416,15 @@ public final class ReaderActivity extends ThemedActivity {
     @Override public void onBackPressed() {
         if (web != null && web.finishSelection()) return;
         if (chrome != null && chromeState.shown()) { showChrome(false, false); web.requestFocus(); return; }
-        if (web != null && !history.isEmpty()) capture(() -> { ReadingPosition previous = history.pop(); load(previous.chapter, previous.offset, ""); });
+        if (web != null && !history.isEmpty()) capture(() -> { tools.match=null; ReadingPosition previous = history.pop(); load(previous.chapter, previous.offset, ""); });
         else closeReader();
     }
     @Override protected void onResume() {
-        super.onResume(); foreground = true; loadReaderAppearance();
+        super.onResume(); orientation(); foreground = true; loadReaderAppearance();
         chromeState.preference(preferences.controlsOnOpen); chromeState.accessibility(exploring());
         if (web != null) {
             disk.execute(() -> { try { LibraryFiles.markRead(book.directory, System.currentTimeMillis()); } catch (IOException ignored) { /* Position saving remains independent. */ } });
-            web.onResume(); String next = preferences.css(appearance) + preferences.paged;
+            configureMotion(); web.onResume(); String next = preferences.css(appearance) + preferences.paged;
             if (!next.equals(styleKey)) {
                 styleKey = next; ReadingPosition anchor = position;
                 disposeWeb(); createReader(); load(anchor.chapter, anchor.offset, "");
@@ -357,7 +434,7 @@ public final class ReaderActivity extends ThemedActivity {
         applyChrome(exploring());
         handler.removeCallbacks(autosave); handler.postDelayed(autosave, 1500);
     }
-    @Override protected void onPause() { foreground = false; if (tap != null) tap.cancel(); handler.removeCallbacks(autosave); capture(null); if (web != null) web.onPause(); super.onPause(); }
+    @Override protected void onPause() { foreground = false; if (tap != null) tap.cancel(); handler.removeCallbacks(autosave); capture(null); if (web != null) { web.stopMotion(); web.onPause(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle state) {
         if (position != null) { state.putString("chapter", position.chapter); state.putInt("offset", position.offset); }
         state.putBoolean("chromeShown", chromeState.shown());

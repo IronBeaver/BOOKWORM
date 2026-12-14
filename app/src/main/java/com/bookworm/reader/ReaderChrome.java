@@ -6,7 +6,7 @@ import android.widget.*;
 /** Native overlay siblings; no control ever changes the WebView's measured viewport. */
 public final class ReaderChrome {
     public interface Actions {
-        void library(); void contents(); void settings(); void page(int direction); void chapter(int direction); void source();
+        void tools(); void library(); void contents(); void settings(); void page(int direction); void chapter(int direction); void source();
     }
     public final TextView progress;
     private final ThemedActivity owner;
@@ -30,7 +30,7 @@ public final class ReaderChrome {
         LinearLayout tools = new LinearLayout(owner);
         tools.addView(control("Contents", "Table of contents", actions::contents), new LinearLayout.LayoutParams(0, -2, 1));
         tools.addView(control("Reading", "Reading settings", actions::settings), new LinearLayout.LayoutParams(0, -2, 1));
-        if (source) tools.addView(control("Source/license", "Frankenstein source and license", actions::source), new LinearLayout.LayoutParams(0, -2, 1));
+        tools.addView(control("Tools", "Bookmarks, highlights, notes and search", actions::tools), new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(tools); overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         LinearLayout bottom = new LinearLayout(owner); bottom.setOrientation(LinearLayout.VERTICAL); bottom.setBackgroundColor(owner.appearance.background);
         bottom.setClickable(true); bottom.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

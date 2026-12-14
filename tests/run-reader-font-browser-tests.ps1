@@ -37,7 +37,7 @@ var p=w.BW.init(paged,20,5000,'');check(visible(w,5000),'Restored text anchor vi
 check(Math.abs(p.offset-5000)<2000,'Approximate position retained: '+c.id+' '+paged);
 var selection=w.getSelection(),range=w.document.createRange();range.selectNodeContents(w.document.querySelector('#bw-content p'));selection.removeAllRanges();selection.addRange(range);
 check(selection.toString().length>0&&w.BWInput.hit(0.5,0.5).selection,'DOM selection guard retained: '+c.id+' '+paged);selection.removeAllRanges();
-if(paged){var x=w.pageXOffset;w.BW.turn(1);check(w.pageXOffset===x+w.innerWidth,'Page turn remains one viewport: '+c.id);w.BW.turn(-1);}
+if(paged){var sheet=w.document.getElementById('bw-content'),x=sheet.getBoundingClientRect().left;w.BW.turn(1);check(sheet.getBoundingClientRect().left===x-w.innerWidth,'Page turn remains one viewport: '+c.id);w.BW.turn(-1);}
 else{var y=w.pageYOffset;w.scrollBy(0,100);check(w.pageYOffset>=y+99,'Vertical scrolling works: '+c.id);}
 }
 function next(){

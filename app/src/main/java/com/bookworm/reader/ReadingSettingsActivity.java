@@ -7,7 +7,7 @@ import android.app.AlertDialog;
 import java.io.*;
 
 public final class ReadingSettingsActivity extends ThemedActivity {
-    private RadioGroup mode, font, palette;
+    private RadioGroup rotation, motion, mode, font, palette;
     private SeekBar size, margin, spacing;
     private ReaderPreferences draft;
     private CheckBox controls, progress, continueReading;
@@ -26,6 +26,29 @@ public final class ReadingSettingsActivity extends ThemedActivity {
         form.addView(text("Reading mode", true));
         mode = choices(form, "Continuous chapter scroll", R.id.mode_scroll, "Traditional pages · tap screen edges", R.id.mode_pages);
         mode.check(draft.paged ? R.id.mode_pages : R.id.mode_scroll);
+        form.addView(text("Scroll control", true));
+        motion = new RadioGroup(this);
+        String[] labels = {"Native — standard Android scrolling", "Controlled — glide up to half a screen", "Precision — stop on release"};
+        for (int i = 0; i < labels.length; i++) {
+            RadioButton button = new RadioButton(this);
+            button.setId(android.view.View.generateViewId());
+            button.setText(labels[i]); style(button); button.setMinHeight(dp(48));
+            button.setButtonTintList(ColorStateList.valueOf(appearance.accent));
+            motion.addView(button);
+        }
+        form.addView(motion);
+        selectMotion(draft.scrollMode);
+        form.addView(text("Applies only to continuous chapter scroll.", false));
+        form.addView(text("Reader orientation", true));
+        rotation = new RadioGroup(this);
+        for (String label : new String[]{"Portrait", "Landscape", "Follow device"}) {
+            RadioButton b = new RadioButton(this); b.setId(android.view.View.generateViewId());
+            b.setText(label); style(b); b.setMinHeight(dp(48)); rotation.addView(b);
+        }
+        form.addView(rotation);
+        int orientation = getSharedPreferences("reading",0).getInt("orientation",0);
+        if (state != null) orientation = state.getInt("orientation", orientation);
+        rotation.check(rotation.getChildAt(Math.max(0, Math.min(2, orientation))).getId());
         form.addView(text("Reader controls", true));
         controls = check(form, "Show controls when opening a book", R.id.reader_controls_default, draft.controlsOnOpen);
         progress = check(form, "Show subtle reading progress", R.id.reader_show_progress, draft.showProgress);
@@ -54,16 +77,18 @@ public final class ReadingSettingsActivity extends ThemedActivity {
         form.addView(text("Reader palettes are independent of fonts and application themes. Follow Appearance uses your existing app colours; the other palettes change only the reader.", false));
         scroll.addView(form); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(button("Apply reading settings", v -> {
+            draft.scrollMode = motionIndex();
             draft.paged = mode.getCheckedRadioButtonId() == R.id.mode_pages;
             draft.controlsOnOpen = controls.isChecked(); draft.showProgress = progress.isChecked();
             draft.continueOnLaunch = continueReading.isChecked();
             for (int i = 0; i < PALETTE_IDS.length; i++) if (palette.getCheckedRadioButtonId() == PALETTE_IDS[i]) draft.paletteId = ReaderPalettes.id(i);
             for (int i = 0; i < FONT_IDS.length; i++) if (font.getCheckedRadioButtonId() == FONT_IDS[i]) draft.fontId = ReaderFonts.id(i);
             draft.size = size.getProgress() + 14; draft.margin = margin.getProgress() + 8; draft.spacing = spacing.getProgress() + 12;
-            if (draft.save(this)) finish(); else Toast.makeText(this, "Could not save reading settings", Toast.LENGTH_LONG).show();
+            if (draft.save(this) && getSharedPreferences("reading",0).edit().putInt("orientation",rotation.indexOfChild(rotation.findViewById(rotation.getCheckedRadioButtonId()))).commit()) finish(); else Toast.makeText(this, "Could not save reading settings", Toast.LENGTH_LONG).show();
         }));
         setContentView(root);
         if (state != null) {
+            selectMotion(state.getInt("motion", draft.scrollMode));
             mode.check(state.getInt("mode")); font.check(state.getInt("font"));
             palette.check(state.getInt("palette", palette.getCheckedRadioButtonId()));
             continueReading.setChecked(state.getBoolean("continueReading", draft.continueOnLaunch));
@@ -71,6 +96,10 @@ public final class ReadingSettingsActivity extends ThemedActivity {
             controls.setChecked(state.getBoolean("controls", draft.controlsOnOpen)); progress.setChecked(state.getBoolean("progress", draft.showProgress));
         }
     }
+    private int motionIndex() {
+        return motion.indexOfChild(motion.findViewById(motion.getCheckedRadioButtonId()));
+    }
+    private void selectMotion(int index) { motion.check(motion.getChildAt(index).getId()); }
     private void fontLicenses() {
         String[] labels = new String[4];
         for (int i = 0; i < labels.length; i++) labels[i] = ReaderFonts.label(i + 3);
@@ -107,6 +136,8 @@ public final class ReadingSettingsActivity extends ThemedActivity {
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("palette", palette.getCheckedRadioButtonId()); state.putBoolean("continueReading", continueReading.isChecked());
+        state.putInt("orientation",rotation.indexOfChild(rotation.findViewById(rotation.getCheckedRadioButtonId())));
+        state.putInt("motion", motionIndex());
         state.putInt("mode", mode.getCheckedRadioButtonId()); state.putInt("font", font.getCheckedRadioButtonId());
         state.putInt("size", size.getProgress()); state.putInt("margin", margin.getProgress()); state.putInt("spacing", spacing.getProgress());
         state.putBoolean("controls", controls.isChecked()); state.putBoolean("progress", progress.isChecked());

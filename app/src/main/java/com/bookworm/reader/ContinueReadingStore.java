@@ -10,6 +10,11 @@ public final class ContinueReadingStore {
     public static boolean opened(Context context, String id) {
         return valid(id) && prefs(context).edit().putString("last_book", id).putString("pending_book", "").commit();
     }
+    public static void removed(Context context, String id) {
+        SharedPreferences p = prefs(context);
+        if (id.equals(p.getString("last_book", "")))
+            p.edit().putString("last_book", "removed").remove("pending_book").commit();
+    }
     public static String begin(Context context, LibraryCatalog.Snapshot library, boolean enabled) {
         if (!enabled) return null;
         SharedPreferences p = prefs(context);
